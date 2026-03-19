@@ -1,0 +1,78 @@
+name: Build Office AI Agent
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:  # 允许手动触发
+
+jobs:
+  build:
+    runs-on: windows-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup MSBuild
+      uses: microsoft/setup-msbuild@v2
+
+    - name: Setup NuGet
+      uses: NuGet/setup-nuget@v2
+      with:
+        nuget-version: '6.x'
+
+    - name: Restore NuGet packages
+      run: |
+        nuget restore AiHelper.sln
+
+    - name: Build Release
+      run: |
+        msbuild AiHelper.sln /p:Configuration=Release /p:Platform="Any CPU" /t:rebuild /verbosity:minimal
+
+    - name: Upload ExcelAi artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: ExcelAi-Release
+        path: ExcelAi/bin/Release/
+        retention-days: 30
+
+    - name: Upload WordAi artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: WordAi-Release
+        path: WordAi/bin/Release/
+        retention-days: 30
+
+    - name: Upload PowerPointAi artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: PowerPointAi-Release
+        path: PowerPointAi/bin/Release/
+        retention-days: 30
+
+    - name: Upload ShareRibbon artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: ShareRibbon-Release
+        path: ShareRibbon/bin/Release/
+        retention-days: 30
+
+    - name: Create Release Package
+      if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+      run: |
+        New-Item -ItemType Directory -Force -Path ReleasePackage
+        Copy-Item ExcelAi/bin/Release/*.dll ReleasePackage/
+        Copy-Item WordAi/bin/Release/*.dll ReleasePackage/
+        Copy-Item PowerPointAi/bin/Release/*.dll ReleasePackage/
+        Copy-Item ShareRibbon/bin/Release/*.dll ReleasePackage/
+        Compress-Archive -Path ReleasePackage/* -DestinationPath OfficeAiAgent-Release.zip -Force
+
+    - name: Upload Release Package
+      if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+      uses: actions/upload-artifact@v4
+      with:
+        name: OfficeAiAgent-Complete
+        path: OfficeAiAgent-Release.zip
+        retention-days: 90
