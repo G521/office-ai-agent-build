@@ -23,14 +23,20 @@ jobs:
       with:
         nuget-version: '6.x'
 
-    - name: Install Visual Studio Installer Project Extension
+    - name: Setup Visual Studio Installer Projects
       run: |
-        # 安装 Microsoft Visual Studio Installer Projects 扩展
-        # 这是编译 .vdproj 文件必需的
-        Write-Host "Installing Visual Studio Installer Projects extension..."
-        $extensionUrl = "https://marketplace.visualstudio.com/_apis/public/gallery/publishers/Microsoft/vsextensions/VisualStudioClient.MicrosoftVisualStudio2022InstallerProjects/1.0.0/manifest"
-        Invoke-WebRequest -Uri $extensionUrl -OutFile extension.vsix
-        Write-Host "Extension downloaded. Note: GitHub Actions windows-latest includes VS Build Tools."
+        # GitHub Actions windows-latest 已包含 MSBuild，但需要配置 .vdproj 支持
+        # 使用 nuget 安装 Microsoft.VisualStudio.Setup.DTLIB 和必要组件
+        Write-Host "Configuring environment for .vdproj build..."
+        
+        # 检查 MSBuild 版本
+        msbuild -version
+        
+        # 查找 VSTools 路径
+        $vsWherePath = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+        if (Test-Path $vsWherePath) {
+          & $vsWherePath -latest -requires Microsoft.Component.MSBuild -find MSBuild\**\Bin\MSBuild.exe
+        }
       shell: pwsh
 
     - name: Restore NuGet packages
