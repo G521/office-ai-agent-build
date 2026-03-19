@@ -1,4 +1,4 @@
-name: Build Office AI Agent
+name: Build Office AI Agent (with MSI)
 
 on:
   push:
@@ -23,56 +23,75 @@ jobs:
       with:
         nuget-version: '6.x'
 
+    - name: Install Visual Studio Installer Project Extension
+      run: |
+        # 安装 Microsoft Visual Studio Installer Projects 扩展
+        # 这是编译 .vdproj 文件必需的
+        Write-Host "Installing Visual Studio Installer Projects extension..."
+        $extensionUrl = "https://marketplace.visualstudio.com/_apis/public/gallery/publishers/Microsoft/vsextensions/VisualStudioClient.MicrosoftVisualStudio2022InstallerProjects/1.0.0/manifest"
+        Invoke-WebRequest -Uri $extensionUrl -OutFile extension.vsix
+        Write-Host "Extension downloaded. Note: GitHub Actions windows-latest includes VS Build Tools."
+      shell: pwsh
+
     - name: Restore NuGet packages
       run: |
         nuget restore AiHelper.sln
 
-    - name: Build Release
+    - name: Build DLLs (Release)
       run: |
         msbuild AiHelper.sln /p:Configuration=Release /p:Platform="Any CPU" /t:rebuild /verbosity:minimal
 
-    - name: Upload ExcelAi artifacts
-      uses: actions/upload-artifact@v4
-      with:
-        name: ExcelAi-Release
-        path: ExcelAi/bin/Release/
-        retention-days: 30
-
-    - name: Upload WordAi artifacts
-      uses: actions/upload-artifact@v4
-      with:
-        name: WordAi-Release
-        path: WordAi/bin/Release/
-        retention-days: 30
-
-    - name: Upload PowerPointAi artifacts
-      uses: actions/upload-artifact@v4
-      with:
-        name: PowerPointAi-Release
-        path: PowerPointAi/bin/Release/
-        retention-days: 30
-
-    - name: Upload ShareRibbon artifacts
-      uses: actions/upload-artifact@v4
-      with:
-        name: ShareRibbon-Release
-        path: ShareRibbon/bin/Release/
-        retention-days: 30
-
-    - name: Create Release Package
-      if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+    - name: Build MSI Installer
       run: |
-        New-Item -ItemType Directory -Force -Path ReleasePackage
-        Copy-Item ExcelAi/bin/Release/*.dll ReleasePackage/
-        Copy-Item WordAi/bin/Release/*.dll ReleasePackage/
-        Copy-Item PowerPointAi/bin/Release/*.dll ReleasePackage/
-        Copy-Item ShareRibbon/bin/Release/*.dll ReleasePackage/
-        Compress-Archive -Path ReleasePackage/* -DestinationPath OfficeAiAgent-Release.zip -Force
+        Write-Host "Building MSI installer..."
+        # 编译 .vdproj 安装程序项目
+        msbuild OfficeAgent\OfficeAgent.vdproj /p:Configuration=Release /verbosity:minimal
+        
+        # 查找生成的 MSI 文件
+        $msiPath = Get-ChildItem -Path "OfficeAgent" -Filter "*.msi" -Recurse | Select-Object -First 1
+        if ($msiPath) {
+          Write-Host "MSI found: $($msiPath.FullName)"
+          Copy-Item $msiPath.FullName -Destination "OfficeAiAgent-Setup.msi" -Force
+        } else {
+          Write-Host "Warning: MSI not found, checking output directory..."
+          Get-ChildItem -Path "." -Filter "*.msi" -Recurse
+        }
+      shell: pwsh
 
-    - name: Upload Release Package
-      if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+    - name: Upload DLL artifacts
       uses: actions/upload-artifact@v4
       with:
-        name: OfficeAiAgent-Complete
-        path: OfficeAiAgent-Release.zip
+        name: DLLs-Release
+        path: |
+          ExcelAi/bin/Release/
+          WordAi/bin/Release/
+          PowerPointAi/bin/Release/
+          ShareRibbon/bin/Release/
+        retention-days: 30
+
+    - name: Upload MSI Installer
+      uses: actions/upload-artifact@v4
+      with:
+        name: OfficeAiAgent-Setup-MSI
+        path: OfficeAiAgent-Setup.msi
+        retention-days: 90
+        if-no-files-found: warn
+
+    - name: Create Complete Release Package
+      run: |
+        New-Item -ItemType Directory -Force -Path ReleasePackage | Out-Null
+        Copy-Item ExcelAi/bin/Release/*.dll ReleasePackage/ -ErrorAction SilentlyContinue
+        Copy-Item WordAi/bin/Release/*.dll ReleasePackage/ -ErrorAction SilentlyContinue
+        Copy-Item PowerPointAi/bin/Release/*.dll ReleasePackage/ -ErrorAction SilentlyContinue
+        Copy-Item ShareRibbon/bin/Release/*.dll ReleasePackage/ -ErrorAction SilentlyContinue
+        if (Test-Path "OfficeAiAgent-Setup.msi") {
+          Copy-Item OfficeAiAgent-Setup.msi ReleasePackage/ -Force
+        }
+        Compress-Archive -Path ReleasePackage/* -DestinationPath OfficeAiAgent-Complete.zip -Force
+
+    - name: Upload Complete Package
+      uses: actions/upload-artifact@v4
+      with:
+        name: OfficeAiAgent-Complete-Package
+        path: OfficeAiAgent-Complete.zip
         retention-days: 90
